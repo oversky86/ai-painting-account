@@ -30,8 +30,8 @@
     "storeDomain": "6hcr01-9t.myshopify.com",
     "clientId": "a82e09b2fd0499c59c41187578e65b80",
     "storefrontUrl": "https://viewbrush.com",
-    "nativeAccountUrl": "https://shopify.com/80278749322/account",
-    "nativeAccountProfileUrl": "https://shopify.com/80278749322/account/profile"
+    "nativeAccountUrl": "https://account.viewbrush.com",
+    "nativeAccountProfileUrl": "https://account.viewbrush.com/profile"
   },
   {
     "storeDomain": "e-commerce-dev-v6yidmlw.myshopify.com",
