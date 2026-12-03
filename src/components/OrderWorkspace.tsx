@@ -193,7 +193,14 @@ function OrderListCard({
   const [giftError, setGiftError] = useState("");
   const image = artworkUrl(order);
   const hasGiftMessage = Boolean(order.giftMessage);
-  const primaryLabel = order.orderStage === "review" ? "Review Portrait" : "View Order";
+  const primaryLabel = order.businessStatus === "customer_action_required"
+    ? "Update Request"
+    : order.orderStage === "review"
+      ? "Review Portrait"
+      : "View Order";
+  const statusText = order.businessStatus === "customer_action_required"
+    ? "Update Requested"
+    : stageLabels[order.orderStage];
 
   const openGiftMessage = () => {
     setGiftError("");
@@ -233,7 +240,7 @@ function OrderListCard({
             <h3 className="text-lg font-bold leading-6 text-[#241C16]">{order.media.conceptTitle || "Custom Portrait"}</h3>
             <p className="mt-1 break-all text-xs leading-[17px] text-[#241C16]">Order # {displayOrderNumber(order)}</p>
             <div className="mt-2 flex gap-4 text-xs font-semibold"><span>{order.deliveryLabel}</span><span>{order.total}</span></div>
-            <span className={`${stageBadgeClasses(order.orderStage)} mt-3 w-full px-2 text-[11.5px]`}>{stageLabels[order.orderStage]}</span>
+            <span className={`${stageBadgeClasses(order.orderStage)} mt-3 w-full px-2 text-[11.5px]`}>{statusText}</span>
           </div>
         </div>
 
@@ -244,7 +251,7 @@ function OrderListCard({
             <p><span className="font-semibold text-[#806E5A]">Delivery</span> <strong className="ml-1 text-sm text-[#211C19]">{order.deliveryLabel}</strong></p>
             <p><span className="font-semibold text-[#806E5A]">Total</span> <strong className="ml-1 text-[15px] text-[#211C19]">{order.total}</strong></p>
           </div>
-          <span className={`${stageBadgeClasses(order.orderStage)} mt-4`}>{stageLabels[order.orderStage]}</span>
+          <span className={`${stageBadgeClasses(order.orderStage)} mt-4`}>{statusText}</span>
         </div>
 
         <div className="mt-5 grid gap-3 border-t border-[#E5DCCF] pt-5 lg:mt-0 lg:border-0 lg:p-0">
@@ -324,12 +331,13 @@ function OrderDetail({
   onReview: OrderWorkspaceProps["onReview"];
   viewOnly?: boolean;
 }) {
-  const [mode, setMode] = useState<"detail" | "modify">("detail");
+  const [mode, setMode] = useState<"detail" | "modify" | "reconsider">("detail");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const image = artworkUrl(order);
+  const needsCustomerAction = order.businessStatus === "customer_action_required";
 
   useEffect(() => {
     if (mode === "modify") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -339,7 +347,11 @@ function OrderDetail({
     return (
       <ModificationComposer
         image={image}
-        initialNotes={[]}
+        initialNotes={
+          needsCustomerAction && order.customerAction?.type === "clarification_required"
+            ? order.modificationNotes
+            : []
+        }
         busy={busy}
         error={error}
         onCancel={() => setMode("detail")}
@@ -365,22 +377,33 @@ function OrderDetail({
       <button type="button" onClick={onBack} className="relative -top-4 inline-flex min-h-11 items-center gap-1 text-[13px] text-[#66594E] hover:text-[#241C16] lg:top-0">
         <ArrowLeft size={15} aria-hidden="true" /> Back to all orders
       </button>
-      <div className="-mt-3 flex items-center justify-between gap-3 lg:mt-0 lg:justify-start lg:gap-6">
-        <div className="min-w-0">
+      <div className="-mt-3 flex flex-wrap items-center justify-between gap-3 lg:mt-0">
+        <div className="flex min-w-0 items-center gap-3 lg:gap-6">
+          <div className="min-w-0">
           <h2 id="order-detail-title" className="truncate whitespace-nowrap text-[24px] font-semibold leading-8 text-[#2B211C] lg:text-[34px] lg:leading-[49px]">
             Order # {displayOrderNumber(order)}
           </h2>
+          </div>
+          <span className={`${stageBadgeClasses(order.orderStage)} shrink-0`}>
+            {needsCustomerAction ? "Update Requested" : stageLabels[order.orderStage]}
+          </span>
         </div>
-        <span className={`${stageBadgeClasses(order.orderStage)} shrink-0`}>{stageLabels[order.orderStage]}</span>
+        {order.versionCount > 0 ? (
+          <button type="button" onClick={() => setHistoryOpen(true)} className={`${buttonSecondary} w-full gap-2 sm:w-auto`}>
+            <History size={18} aria-hidden="true" />
+            Version History
+          </button>
+        ) : null}
       </div>
 
       <OrderProgress stage={order.orderStage} />
 
       <div className="mt-4 grid gap-4">
         {order.orderStage === "artwork" ? <ArtworkProgressPanel order={order} /> : null}
-        {order.orderStage === "review" ? (
+        {order.orderStage === "review" || mode === "reconsider" ? (
           <ReviewPanel
             order={order}
+            studioFeedback={mode === "reconsider" ? order.customerAction?.message : undefined}
             onApprove={() => {
               if (viewOnly) {
                 redirectToShopifyLogin();
@@ -397,9 +420,20 @@ function OrderDetail({
             }}
           />
         ) : null}
-        {order.orderStage === "revision" ? <RevisionPanel order={order} /> : null}
+        {order.orderStage === "revision" && mode !== "reconsider" ? (
+          <RevisionPanel
+            order={order}
+            onResubmit={needsCustomerAction ? () => {
+                if (viewOnly) {
+                  redirectToShopifyLogin();
+                  return;
+                }
+                setMode("reconsider");
+              } : undefined}
+          />
+        ) : null}
         {order.orderStage === "framing" ? (
-          <ApprovedPanel order={order} onHistory={() => setHistoryOpen(true)} />
+          <ApprovedPanel order={order} />
         ) : null}
         {order.orderStage === "shipping" || order.orderStage === "complete" ? (
           <ShippedPanel order={order} />
@@ -481,7 +515,7 @@ function redirectToShopifyLogin() {
   window.location.assign(`/api/auth/login?${params.toString()}`);
 }
 
-function ReviewPanel({ order, onApprove, onModify }: { order: AccountOrder; onApprove: () => void; onModify: () => void }) {
+function ReviewPanel({ order, studioFeedback, onApprove, onModify }: { order: AccountOrder; studioFeedback?: string; onApprove: () => void; onModify: () => void }) {
   const [asset, setAsset] = useState<"final" | "reference" | "video">("final");
   const [fullScreen, setFullScreen] = useState(false);
   const image = asset === "reference"
@@ -495,6 +529,12 @@ function ReviewPanel({ order, onApprove, onModify }: { order: AccountOrder; onAp
     <article className="rounded-[8px] border border-[#DAC9B2] bg-white p-4 lg:p-6">
       <h3 className="text-[22px] font-bold leading-7 text-[#231D1A] lg:text-xl">Review your portrait</h3>
       <p className="mt-2 text-sm leading-[22px] text-[#6C6054]">The artwork is ready. Review the preview, then approve it for shipment or request a modification.</p>
+      {studioFeedback ? (
+        <aside className="mt-4 rounded-[7px] border border-[#D7B983] bg-[#FFFBF3] p-4" aria-label="Studio feedback">
+          <p className="text-xs font-bold uppercase text-[#8A642A]">Studio feedback on your previous request</p>
+          <p className="mt-2 whitespace-pre-line text-sm leading-6 text-[#65584B]">{studioFeedback}</p>
+        </aside>
+      ) : null}
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,772px)_340px] lg:gap-10">
         <div>
           <PreviewSurface image={image} video={isVideo ? order.media.videoUrl : undefined} onExpand={() => setFullScreen(true)} />
@@ -520,15 +560,11 @@ function ReviewPanel({ order, onApprove, onModify }: { order: AccountOrder; onAp
   );
 }
 
-function ApprovedPanel({ order, onHistory }: { order: AccountOrder; onHistory: () => void }) {
+function ApprovedPanel({ order }: { order: AccountOrder }) {
   const [asset, setAsset] = useState<MediaAsset>("final");
   const [fullScreen, setFullScreen] = useState(false);
   const image = selectedMediaImage(order, asset);
   const isVideo = asset === "video" && Boolean(order.media.videoUrl);
-  const hasVersionHistory =
-    order.modificationNotes.length > 0 ||
-    order.artworkVersions.length > 1 ||
-    order.artworkVersions.some((version) => version.notes.length > 0);
 
   return (
     <>
@@ -545,12 +581,6 @@ function ApprovedPanel({ order, onHistory }: { order: AccountOrder; onHistory: (
             <div className="mt-6 flex flex-1 flex-col border-t border-[#E7DCCC] pt-6">
               <div className="mt-auto grid gap-3">
                 <button type="button" disabled className="inline-flex min-h-12 w-full items-center justify-center rounded-[8px] bg-[#AFA8A2] px-5 text-[15px] font-semibold text-white">Approved</button>
-                {hasVersionHistory ? (
-                  <button type="button" onClick={onHistory} className={`${buttonSecondary} w-full gap-2`}>
-                    <History size={18} aria-hidden="true" />
-                    View Version History
-                  </button>
-                ) : null}
               </div>
             </div>
           </aside>
@@ -561,12 +591,34 @@ function ApprovedPanel({ order, onHistory }: { order: AccountOrder; onHistory: (
   );
 }
 
-function RevisionPanel({ order }: { order: AccountOrder }) {
+function RevisionPanel({ order, onResubmit }: { order: AccountOrder; onResubmit?: () => void }) {
   const notes = order.modificationNotes;
+  const action = order.customerAction;
+  const clarification = action?.type === "clarification_required";
   return (
     <article className="rounded-[8px] border border-[#DAC9B2] bg-white p-4 lg:p-6">
       <h3 className="text-xl font-bold">Submitted modification request</h3>
-      <p className="mt-3 max-w-3xl text-sm leading-[22px] text-[#6C6054]">The artist is revising the portrait based on your notes. You will receive an email when the updated artwork is ready to review.</p>
+      <p className="mt-3 max-w-3xl text-sm leading-[22px] text-[#6C6054]">
+        {action
+          ? "The studio reviewed your notes and needs an updated request before work can continue."
+          : "The artist is revising the portrait based on your notes. You will receive an email when the updated artwork is ready to review."}
+      </p>
+      {action && onResubmit ? (
+        <section className="mt-5 rounded-[7px] border border-[#D7B983] bg-[#FFFBF3] p-4 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:p-5" aria-labelledby="customer-action-title">
+          <div>
+            <p className="text-xs font-bold uppercase text-[#8A642A]">Studio feedback</p>
+            <h4 id="customer-action-title" className="mt-2 text-lg font-bold text-[#2B211C]">
+              {clarification ? "More detail is needed" : "This modification cannot be completed"}
+            </h4>
+            <p className="mt-2 max-w-3xl whitespace-pre-line text-sm leading-6 text-[#65584B]">
+              {action.message || "The studio needs updated instructions before work can continue."}
+            </p>
+          </div>
+          <button type="button" onClick={onResubmit} className={`${buttonPrimary} mt-4 w-full shrink-0 lg:mt-0 lg:w-auto`}>
+            Review Portrait Again
+          </button>
+        </section>
+      ) : null}
       <div className="mt-5 grid gap-6 border-t border-[#E7DCCC] pt-5 lg:grid-cols-[minmax(0,772px)_minmax(0,1fr)] lg:gap-10">
         <AnnotatedImage src={artworkUrl(order)} notes={notes} fit="review" />
         <div><h4 className="text-base font-bold">Modification Request</h4><ol className="mt-5 grid gap-3 text-sm text-[#6C6054]">{notes.map((note, index) => <li key={note.id}>#{index + 1} {note.text}</li>)}</ol></div>
@@ -1211,7 +1263,12 @@ function VersionHistoryDialog({ order, onClose }: { order: AccountOrder; onClose
 }
 
 function VersionCard({ version, expanded, onToggle, onNote }: { version: ArtworkVersion; expanded: boolean; onToggle: () => void; onNote: (id: string) => void }) {
-  return <article className={`rounded-[6px] border bg-white p-4 ${expanded ? "border-[#31271F]" : "border-[#DCCFBC]"}`}><button type="button" onClick={onToggle} className="flex min-h-11 w-full items-center gap-3 text-left"><span className={`h-2 w-2 rounded-full ${version.approved ? "bg-[#2F8A55]" : "bg-[#31271F]"}`} /><span className="min-w-0 flex-1"><span className="block text-[10px] font-semibold text-[#806E5A]">{version.label}</span><strong className="mt-1 block text-base">{version.title}</strong><span className="mt-1 block text-xs text-[#6C6054]">{version.subtitle}</span></span>{expanded ? <Minus size={18} /> : <Plus size={18} />}</button>{expanded && version.notes.length ? <ol className="mt-4 grid gap-3 border-t border-[#E7DCCC] pt-4">{version.notes.map((note,index) => <li key={note.id}><button type="button" onClick={() => onNote(note.id)} className="flex min-h-11 w-full items-start gap-3 text-left text-sm leading-5 text-[#6C6054]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#D6534C] text-[10px] font-bold text-white">{index+1}</span>{note.text}</button></li>)}</ol> : null}</article>;
+  const requests = version.requests?.length
+    ? version.requests
+    : version.notes.length
+      ? [{ id: `${version.id}-request`, notes: version.notes }]
+      : [];
+  return <article className={`rounded-[6px] border bg-white p-4 ${expanded ? "border-[#31271F]" : "border-[#DCCFBC]"}`}><button type="button" onClick={onToggle} className="flex min-h-11 w-full items-center gap-3 text-left"><span className={`h-2 w-2 rounded-full ${version.approved ? "bg-[#2F8A55]" : "bg-[#31271F]"}`} /><span className="min-w-0 flex-1"><span className="block text-[10px] font-semibold text-[#806E5A]">{version.label}</span><strong className="mt-1 block text-base">{version.title}</strong><span className="mt-1 block text-xs text-[#6C6054]">{version.subtitle}</span></span>{expanded ? <Minus size={18} /> : <Plus size={18} />}</button>{expanded && requests.length ? <div className="mt-4 grid gap-4 border-t border-[#E7DCCC] pt-4">{requests.map((request, requestIndex) => <section key={request.id}><h4 className="text-xs font-semibold text-[#806E5A]">Request {requestIndex + 1}{request.createdAt ? ` · ${new Date(request.createdAt).toLocaleDateString()}` : ""}</h4><ol className="mt-2 grid gap-2">{request.notes.map((note,index) => <li key={note.id}><button type="button" onClick={() => onNote(note.id)} className="flex min-h-11 w-full items-start gap-3 text-left text-sm leading-5 text-[#6C6054]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#D6534C] text-[10px] font-bold text-white">{index+1}</span>{note.text}</button></li>)}</ol></section>)}</div> : null}</article>;
 }
 
 function FullScreenPreview({ image, video, onClose }: { image: string; video?: string; onClose: () => void }) {

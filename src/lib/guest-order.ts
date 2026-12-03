@@ -40,10 +40,12 @@ type GuestSnapshot = {
       createdAt?: string;
     }>;
     modificationRequests?: Array<{
+      id?: string;
       againstVersion: number;
       createdAt?: string;
       notes: AccountOrder["modificationNotes"];
     }>;
+    customerAction?: AccountOrder["customerAction"];
   };
 };
 
@@ -109,6 +111,7 @@ export function guestOrder(snapshot: GuestSnapshot): AccountOrder {
     versionCount: snapshot.history.versionCount ?? 0,
     modificationCount: snapshot.history.modificationCount ?? 0,
     modificationNotes: [],
+    customerAction: snapshot.history.customerAction || null,
     artworkVersions: [],
     tracking: snapshot.tracking?.number
       ? {

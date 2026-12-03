@@ -96,6 +96,7 @@ export function createDesignPreviewOrder(stage: OrderStage, hasVersionHistory = 
     versionCount,
     modificationCount: stage === "revision" ? 1 : 0,
     modificationNotes: stage === "revision" ? previewNotes.slice(0, 3) : [],
+    customerAction: null,
     artworkVersions: hasVersionHistory ? [
       {
         id: "final",
