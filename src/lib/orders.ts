@@ -463,6 +463,7 @@ function mapOrder(order: CaOrder): AccountOrder {
     versionCount: 0,
     modificationCount: 0,
     modificationNotes,
+    customerAction: null,
     artworkVersions,
     tracking: collectTracking(order),
     giftMessage: parseGift(order.giftMessage?.value || null),
@@ -493,10 +494,16 @@ type PortraitHistory = {
     createdAt?: string;
   }>;
   modificationRequests?: Array<{
+    id?: string;
     againstVersion: number;
     createdAt?: string;
     notes: ModificationNote[];
   }>;
+  customerAction?: {
+    type: "clarification_required" | "request_rejected";
+    message: string;
+    requestedAt: string;
+  } | null;
 };
 
 const APPROVED_STATUSES = new Set(["prepare_shipment", "shipped"]);
@@ -544,7 +551,8 @@ export function applyPortraitHistory(
 
   const artworkVersions: ArtworkVersion[] = versions
     .map((v) => {
-      const matching = requests.find((r) => r.againstVersion === v.versionNumber);
+      const matching = requests.filter((r) => r.againstVersion === v.versionNumber);
+      const matchingNotes = matching.flatMap((request) => request.notes);
       const isFinal = approved && v.versionNumber === latestVersion?.versionNumber;
       return {
         id: `v${v.versionNumber}`,
@@ -554,12 +562,17 @@ export function applyPortraitHistory(
         title: isFinal ? "Final Portrait" : `Portrait version ${v.versionNumber}`,
         subtitle: isFinal
           ? "Approved · Ready for shipment"
-          : matching
-            ? `${matching.notes.length} modification notes`
+          : matching.length
+            ? `${matching.length} modification ${matching.length === 1 ? "request" : "requests"}`
             : "Studio delivery",
         imageUrl: v.imageUrl || undefined,
         approved: isFinal,
-        notes: matching?.notes || [],
+        notes: matchingNotes,
+        requests: matching.map((request, requestIndex) => ({
+          id: request.id || `v${v.versionNumber}-request-${requestIndex + 1}`,
+          createdAt: request.createdAt,
+          notes: request.notes,
+        })),
       };
     })
     .reverse();
@@ -593,6 +606,7 @@ export function applyPortraitHistory(
     businessStatus,
     versionCount,
     modificationCount: history.modificationCount ?? 0,
+    customerAction: history.customerAction || null,
     orderStage,
     media,
     artworkVersions: artworkVersions.length

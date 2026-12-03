@@ -71,6 +71,17 @@ export type ArtworkVersion = {
   imageUrl?: string;
   approved?: boolean;
   notes: ModificationNote[];
+  requests?: Array<{
+    id: string;
+    createdAt?: string;
+    notes: ModificationNote[];
+  }>;
+};
+
+export type CustomerAction = {
+  type: "clarification_required" | "request_rejected";
+  message: string;
+  requestedAt: string;
 };
 
 export type TrackingDetails = {
@@ -112,6 +123,7 @@ export type AccountOrder = {
   versionCount: number;
   modificationCount: number;
   modificationNotes: ModificationNote[];
+  customerAction: CustomerAction | null;
   artworkVersions: ArtworkVersion[];
   tracking: TrackingDetails | null;
   giftMessage: GiftMessage | null;
