@@ -97,7 +97,6 @@ export function businessStatusToStage(
   }
   if (status === "prepare_shipment") return "framing";
   if (status === "supplier_modification") return "revision";
-  if (status === "customer_action_required") return "revision";
   if (status === "portrait_review") return "review";
   return "artwork";
 }
@@ -180,18 +179,14 @@ export function computeEditability(input: {
   const business = normalizeBusinessStatus(input.businessStatus);
   const versionCount = input.versionCount ?? 0;
   const canReview =
-    (business === "portrait_review" || business === "customer_action_required") &&
+    input.orderStage === "review" &&
+    business === "portrait_review" &&
     versionCount > 0 &&
     !input.cancelledAt &&
     !refunded &&
     !input.closedAt;
 
-  const canModify =
-    (canReview || business === "customer_action_required") &&
-    canRequestModification(versionCount) &&
-    !input.cancelledAt &&
-    !refunded &&
-    !input.closedAt;
+  const canModify = canReview && canRequestModification(versionCount);
 
   return {
     canReview,

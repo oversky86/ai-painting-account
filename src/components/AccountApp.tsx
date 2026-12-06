@@ -125,28 +125,9 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
   const reload = useCallback(async () => {
     const previewStage = previewStageFromLocation();
     if (previewStage) {
-      const previewParams = new URLSearchParams(window.location.search);
-      const hasVersionHistory = previewParams.get("history") === "1";
-      const previewAction = previewParams.get("action");
-      const previewOrder = createDesignPreviewOrder(previewStage, hasVersionHistory);
-      const actionRequiredOrder =
-        previewStage === "revision" &&
-        (previewAction === "clarification" || previewAction === "rejected")
-          ? {
-              ...previewOrder,
-              businessStatus: "customer_action_required",
-              customerAction: {
-                type: previewAction === "clarification" ? "clarification_required" as const : "request_rejected" as const,
-                message: previewAction === "clarification"
-                  ? "Please describe which facial details should stay closer to the original photo."
-                  : "The requested background change is outside the approved portrait direction. Please submit a new request that keeps the original composition.",
-                requestedAt: new Date().toISOString(),
-              },
-              canModify: true,
-            }
-          : previewOrder;
+      const hasVersionHistory = new URLSearchParams(window.location.search).get("history") === "1";
       setCustomer(designPreviewCustomer);
-      setOrders([actionRequiredOrder]);
+      setOrders([createDesignPreviewOrder(previewStage, hasVersionHistory)]);
       setCsrf("design-preview");
       setConfig({
         storefrontUrl: "http://127.0.0.1:9292",
