@@ -505,7 +505,7 @@ function ReviewPanel({ order, onApprove, onModify }: { order: AccountOrder; onAp
             <div className="mt-7 grid gap-3 lg:mt-auto">
               <button type="button" onClick={onApprove} className={buttonPrimary}>Approve Portrait</button>
               {order.canModify ? (
-                <button type="button" onClick={onModify} className={buttonSecondary}>Ask for Modification</button>
+                <button type="button" onClick={onModify} className={buttonSecondary}>Request Modification</button>
               ) : (
                 <p className="text-sm leading-[22px] text-[#6C6054]">
                   Modification requests are no longer available for this portrait. Please approve to continue.
@@ -837,16 +837,20 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
           </button>
         </header>
 
+        <p className="mt-3 rounded-[8px] border border-[#D8C8B6] bg-[#FBF8F3] px-4 py-3 text-[14px] leading-[21px] text-[#4F443A] lg:mx-[31px] lg:mt-[25px] lg:text-[13px] lg:leading-5">
+          Feel free to request adjustments, such as refining facial features, subtle colors, or fine details. Changes should stay true to your original photo and approved artistic direction. Major changes to poses, backgrounds, or the overall composition are not supported.
+        </p>
+
         <p className="mt-3 text-[14px] leading-[20px] text-[#6F6055] lg:hidden">
           Tap a point or drag to select an area, then add your modification note.
         </p>
 
-        <div className="hidden h-[56px] items-center rounded-[8px] border border-[#D8C8B6] bg-[#FBF8F3] px-4 text-[14px] leading-[22px] text-[#4F443A] lg:mx-[31px] lg:mt-[25px] lg:flex">
+        <div className="hidden min-h-12 items-center px-4 text-[14px] leading-[22px] text-[#4F443A] lg:mx-[31px] lg:mt-3 lg:flex">
           Click a point or drag to select an area, then add your modification note.
         </div>
 
-        <div className="mt-5 grid gap-6 lg:mx-[30px] lg:mt-[23px] lg:grid-cols-[640px_374px] lg:gap-[33px]">
-          <div className="relative flex w-full items-center justify-center overflow-hidden rounded-[8px] bg-[#EFE8DD] p-4 lg:h-[658px] lg:w-[640px]">
+        <div className="mt-5 grid gap-6 lg:mx-[30px] lg:mt-4 lg:grid-cols-[640px_374px] lg:gap-[33px]">
+          <div className="relative flex w-full items-center justify-center overflow-hidden rounded-[8px] bg-[#EFE8DD] p-4 lg:h-[610px] lg:w-[640px]">
             <div
               ref={canvasRef}
               onPointerDown={onPointerDown}
