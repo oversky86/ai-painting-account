@@ -184,7 +184,10 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
             return;
           }
         }
-        window.location.href = loginHref(window.location.pathname, shop);
+        window.location.href = loginHref(
+          `${window.location.pathname}${window.location.search}`,
+          shop,
+        );
         return;
       }
       if (response.status === 409) {
