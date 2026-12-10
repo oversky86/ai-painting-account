@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 import OrderWorkspace from "@/components/OrderWorkspace";
 import {
@@ -13,7 +13,7 @@ import {
   PaymentStatusPanel,
 } from "@/components/LegacyAccountPanels";
 import { createDesignPreviewOrder, designPreviewCustomer } from "@/lib/design-preview";
-import { STOREFRONT_CREATE_PATH, withFlowResumeFlag } from "@/lib/storefront-paths";
+import { requestedShopKey, STOREFRONT_CREATE_PATH, withFlowResumeFlag } from "@/lib/storefront-paths";
 import type {
   AccountOrder,
   AccountView,
@@ -36,6 +36,7 @@ type MeResponse = {
   ok: boolean;
   customer?: CustomerSummary;
   orders?: AccountOrder[];
+  linkOrderId?: string;
   csrf?: string;
   config?: PublicConfig;
   shop?: string;
@@ -52,8 +53,8 @@ const previewStages = new Set<OrderStage>([
 ]);
 
 function shopFromLocation() {
-  if (typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get("shop") || "";
+  if (typeof window === "undefined") return "prod";
+  return requestedShopKey(new URLSearchParams(window.location.search).get("shop"));
 }
 
 function previewStageFromLocation(): OrderStage | null {
@@ -66,12 +67,20 @@ function previewStageFromLocation(): OrderStage | null {
   return value && previewStages.has(value) ? value : null;
 }
 
-function loginHref(returnPath?: string) {
+function loginHref(returnPath?: string, shop?: string) {
   const path = returnPath || window.location.pathname || "/orders";
   const params = new URLSearchParams({ return_to: path });
-  const shop = shopFromLocation();
-  if (shop) params.set("shop", shop);
+  const key = shop || shopFromLocation();
+  if (key) params.set("shop", key);
   return `/api/auth/login?${params.toString()}`;
+}
+
+function rememberShop(shop: string) {
+  if (!shop || typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("shop") === shop) return;
+  url.searchParams.set("shop", shop);
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function stripOrderToken() {
@@ -103,32 +112,22 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
   const [designPreview, setDesignPreview] = useState(false);
   const [flowCached, setFlowCached] = useState(false);
   const [guest, setGuest] = useState(false);
+  const [guestToken, setGuestToken] = useState("");
+  const [guestOrderId, setGuestOrderId] = useState("");
+  const [shopKey, setShopKey] = useState("prod");
+
+  useLayoutEffect(() => {
+    const shop = shopFromLocation();
+    setShopKey(shop);
+    rememberShop(shop);
+  }, []);
 
   const reload = useCallback(async () => {
     const previewStage = previewStageFromLocation();
     if (previewStage) {
-      const previewParams = new URLSearchParams(window.location.search);
-      const hasVersionHistory = previewParams.get("history") === "1";
-      const previewAction = previewParams.get("action");
-      const previewOrder = createDesignPreviewOrder(previewStage, hasVersionHistory);
-      const actionRequiredOrder =
-        previewStage === "revision" &&
-        (previewAction === "clarification" || previewAction === "rejected")
-          ? {
-              ...previewOrder,
-              businessStatus: "customer_action_required",
-              customerAction: {
-                type: previewAction === "clarification" ? "clarification_required" as const : "request_rejected" as const,
-                message: previewAction === "clarification"
-                  ? "Please describe which facial details should stay closer to the original photo."
-                  : "The requested background change is outside the approved portrait direction. Please submit a new request that keeps the original composition.",
-                requestedAt: new Date().toISOString(),
-              },
-              canModify: true,
-            }
-          : previewOrder;
+      const hasVersionHistory = new URLSearchParams(window.location.search).get("history") === "1";
       setCustomer(designPreviewCustomer);
-      setOrders([actionRequiredOrder]);
+      setOrders([createDesignPreviewOrder(previewStage, hasVersionHistory)]);
       setCsrf("design-preview");
       setConfig({
         storefrontUrl: "http://127.0.0.1:9292",
@@ -146,38 +145,49 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
     setError(null);
     try {
       const shop = shopFromLocation();
+      if (shop) setShopKey(shop);
       const meUrl = shop ? `/api/me?shop=${encodeURIComponent(shop)}` : "/api/me";
       const response = await fetch(meUrl, { credentials: "same-origin" });
       if (response.status === 401) {
-        const onOrdersPage = window.location.pathname === "/orders";
         const params = new URLSearchParams(window.location.search);
-        const link = onOrdersPage
-          ? await fetch("/api/order-link", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                token: params.get("token") || "",
-                orderId: params.get("order") || "",
-              }),
-            })
-          : null;
+        const token = params.get("token") || "";
+        const link =
+          window.location.pathname === "/orders" && token
+            ? await fetch("/api/order-link", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  token,
+                  orderId: params.get("order") || "",
+                }),
+              })
+            : null;
         if (link?.ok) {
           const opened = (await link.json()) as MeResponse;
           if (opened.ok && opened.customer) {
             setGuest(true);
+            setGuestToken(token);
+            setGuestOrderId(opened.linkOrderId || params.get("order") || "");
             setCustomer(opened.customer);
             setOrders(opened.orders || []);
             setCsrf(opened.csrf || "");
             setConfig(opened.config || null);
             setDesignPreview(false);
             setActiveView("orders");
+            if (opened.shop) {
+              setShopKey(opened.shop);
+              rememberShop(opened.shop);
+            }
             if (params.get("order")) setDetailOpen(true);
             stripOrderToken();
             return;
           }
         }
-        window.location.href = loginHref(window.location.pathname);
+        window.location.href = loginHref(
+          `${window.location.pathname}${window.location.search}`,
+          shop,
+        );
         return;
       }
       if (response.status === 409) {
@@ -190,7 +200,12 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
       }
       const json = (await response.json()) as MeResponse;
       if (!json.ok || !json.customer) throw new Error(json.error || "Failed to load account");
+      if (json.shop) {
+        setShopKey(json.shop);
+        rememberShop(json.shop);
+      }
       setGuest(false);
+      setGuestOrderId("");
       setCustomer(json.customer);
       setOrders(json.orders || []);
       setCsrf(json.csrf || "");
@@ -293,6 +308,7 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
       note: note || "",
       notes: notes || [],
       orderName: order.name,
+      orderLinkToken: guestToken,
     });
     await reload();
   };
@@ -316,14 +332,14 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FBF8F3] text-[#2D241B]">
-      <StorefrontHeader storefrontUrl={storefrontUrl} createUrl={flowEntryUrl} cartUrl={cartUrl} cached={flowCached} />
+      <StorefrontHeader storefrontUrl={storefrontUrl} createUrl={flowEntryUrl} cartUrl={cartUrl} cached={flowCached} shopKey={shopKey} />
       <main className={`mx-auto w-full max-w-[1280px] flex-1 px-4 sm:px-6 lg:px-10 ${accountUnavailable ? "flex flex-col justify-center py-12 lg:py-16" : `${usesAccountFooter ? "pb-12" : "pb-[120px]"} pt-[88px] ${detailOpen ? "lg:pt-[84px]" : "lg:pt-[112px]"}`}`}>
         {loading ? <p className="min-h-[240px] text-sm text-[#5F564B]" aria-live="polite">Loading your workspace…</p> : null}
         {accountUnavailable ? (
           <section className="rounded-[8px] border border-[#DCCFBC] bg-white p-6 lg:p-8">
             <h1 className="text-2xl font-semibold">Unable to load account</h1>
             <p className="mt-3 text-sm text-[#5F564B]">{error || "Please sign in again."}</p>
-            <a href={loginHref("/orders")} className="mt-6 inline-flex min-h-12 items-center rounded-[8px] bg-[#31271F] px-6 text-white">Sign in</a>
+            <a href={loginHref("/orders", shopKey)} className="mt-6 inline-flex min-h-12 items-center rounded-[8px] bg-[#31271F] px-6 text-white">Sign in</a>
           </section>
         ) : null}
         {!loading && customer ? (
@@ -335,6 +351,7 @@ export default function AccountApp({ initialView = "orders" }: { initialView?: A
                 <OrderWorkspace
                   orders={orders}
                   customer={customer}
+                  guestLinkOrderId={guest ? guestOrderId : ""}
                   onCreate={() => { window.location.href = flowEntryUrl; }}
                   onReview={handleReview}
                   onSaveGift={handleSaveGift}

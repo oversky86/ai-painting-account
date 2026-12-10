@@ -2,9 +2,10 @@ export const BUSINESS_STATUSES = [
   "order_placed",
   "portrait_review",
   "supplier_modification",
-  "customer_action_required",
   "prepare_shipment",
   "shipped",
+  "delivered",
+  "archived",
 ] as const;
 
 export type BusinessStatus = (typeof BUSINESS_STATUSES)[number];

@@ -37,6 +37,8 @@ type MediaAsset = "final" | "reference" | "video";
 type OrderWorkspaceProps = {
   orders: AccountOrder[];
   customer: CustomerSummary;
+  /** Email-link order that can still be approved. Other guest orders send those actions to Shopify login. */
+  guestLinkOrderId?: string;
   onCreate: () => void;
   onReview: (
     order: AccountOrder,
@@ -101,6 +103,7 @@ function replaceOrderSearch(orderId: string | null) {
 export default function OrderWorkspace({
   orders,
   customer,
+  guestLinkOrderId = "",
   onCreate,
   onReview,
   onSaveGift,
@@ -129,6 +132,7 @@ export default function OrderWorkspace({
           replaceOrderSearch(null);
         }}
         onReview={onReview}
+        viewOnly={Boolean(guestLinkOrderId) && selectedOrder.id !== guestLinkOrderId}
       />
     );
   }
@@ -158,7 +162,7 @@ export default function OrderWorkspace({
           <OrderListCard
             key={order.id}
             order={order}
-            senderPlaceholder={`${customer.firstName} ${customer.lastName}`.trim() || "Your name"}
+            senderName={`${customer.firstName} ${customer.lastName}`.trim()}
             onOpen={() => {
               setSelectedId(order.id);
               onDetailChange?.(true);
@@ -175,12 +179,12 @@ export default function OrderWorkspace({
 
 function OrderListCard({
   order,
-  senderPlaceholder,
+  senderName,
   onOpen,
   onSaveGift,
 }: {
   order: AccountOrder;
-  senderPlaceholder: string;
+  senderName: string;
   onOpen: () => void;
   onSaveGift: OrderWorkspaceProps["onSaveGift"];
 }) {
@@ -189,14 +193,7 @@ function OrderListCard({
   const [giftError, setGiftError] = useState("");
   const image = artworkUrl(order);
   const hasGiftMessage = Boolean(order.giftMessage);
-  const primaryLabel = order.businessStatus === "customer_action_required"
-    ? "Update Request"
-    : order.orderStage === "review"
-      ? "Review Portrait"
-      : "View Order";
-  const statusText = order.businessStatus === "customer_action_required"
-    ? "Update Requested"
-    : stageLabels[order.orderStage];
+  const primaryLabel = order.orderStage === "review" ? "Review Portrait" : "View Order";
 
   const openGiftMessage = () => {
     setGiftError("");
@@ -236,7 +233,7 @@ function OrderListCard({
             <h3 className="text-lg font-bold leading-6 text-[#241C16]">{order.media.conceptTitle || "Custom Portrait"}</h3>
             <p className="mt-1 break-all text-xs leading-[17px] text-[#241C16]">Order # {displayOrderNumber(order)}</p>
             <div className="mt-2 flex gap-4 text-xs font-semibold"><span>{order.deliveryLabel}</span><span>{order.total}</span></div>
-            <span className={`${stageBadgeClasses(order.orderStage)} mt-3 w-full px-2 text-[11.5px]`}>{statusText}</span>
+            <span className={`${stageBadgeClasses(order.orderStage)} mt-3 w-full px-2 text-[11.5px]`}>{stageLabels[order.orderStage]}</span>
           </div>
         </div>
 
@@ -247,7 +244,7 @@ function OrderListCard({
             <p><span className="font-semibold text-[#806E5A]">Delivery</span> <strong className="ml-1 text-sm text-[#211C19]">{order.deliveryLabel}</strong></p>
             <p><span className="font-semibold text-[#806E5A]">Total</span> <strong className="ml-1 text-[15px] text-[#211C19]">{order.total}</strong></p>
           </div>
-          <span className={`${stageBadgeClasses(order.orderStage)} mt-4`}>{statusText}</span>
+          <span className={`${stageBadgeClasses(order.orderStage)} mt-4`}>{stageLabels[order.orderStage]}</span>
         </div>
 
         <div className="mt-5 grid gap-3 border-t border-[#E5DCCF] pt-5 lg:mt-0 lg:border-0 lg:p-0">
@@ -291,7 +288,7 @@ function OrderListCard({
       {giftOpen ? (
         <GiftMessageDialog
           initialMessage={order.giftMessage}
-          senderPlaceholder={senderPlaceholder}
+          senderName={senderName}
           busy={busy}
           error={giftError}
           readOnly={!order.canEditGift}
@@ -319,19 +316,20 @@ function OrderDetail({
   customer,
   onBack,
   onReview,
+  viewOnly = false,
 }: {
   order: AccountOrder;
   customer: CustomerSummary;
   onBack: () => void;
   onReview: OrderWorkspaceProps["onReview"];
+  viewOnly?: boolean;
 }) {
-  const [mode, setMode] = useState<"detail" | "modify" | "reconsider">("detail");
+  const [mode, setMode] = useState<"detail" | "modify">("detail");
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const image = artworkUrl(order);
-  const needsCustomerAction = order.businessStatus === "customer_action_required";
 
   useEffect(() => {
     if (mode === "modify") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -341,11 +339,7 @@ function OrderDetail({
     return (
       <ModificationComposer
         image={image}
-        initialNotes={
-          needsCustomerAction && order.customerAction?.type === "clarification_required"
-            ? order.modificationNotes
-            : []
-        }
+        initialNotes={[]}
         busy={busy}
         error={error}
         onCancel={() => setMode("detail")}
@@ -371,45 +365,41 @@ function OrderDetail({
       <button type="button" onClick={onBack} className="relative -top-4 inline-flex min-h-11 items-center gap-1 text-[13px] text-[#66594E] hover:text-[#241C16] lg:top-0">
         <ArrowLeft size={15} aria-hidden="true" /> Back to all orders
       </button>
-      <div className="-mt-3 flex flex-wrap items-center justify-between gap-3 lg:mt-0">
-        <div className="flex min-w-0 items-center gap-3 lg:gap-6">
-          <div className="min-w-0">
+      <div className="-mt-3 flex items-center justify-between gap-3 lg:mt-0 lg:justify-start lg:gap-6">
+        <div className="min-w-0">
           <h2 id="order-detail-title" className="truncate whitespace-nowrap text-[24px] font-semibold leading-8 text-[#2B211C] lg:text-[34px] lg:leading-[49px]">
             Order # {displayOrderNumber(order)}
           </h2>
-          </div>
-          <span className={`${stageBadgeClasses(order.orderStage)} shrink-0`}>
-            {needsCustomerAction ? "Update Requested" : stageLabels[order.orderStage]}
-          </span>
         </div>
-        {order.versionCount > 0 ? (
-          <button type="button" onClick={() => setHistoryOpen(true)} className={`${buttonSecondary} w-full gap-2 sm:w-auto`}>
-            <History size={18} aria-hidden="true" />
-            Version History
-          </button>
-        ) : null}
+        <span className={`${stageBadgeClasses(order.orderStage)} shrink-0`}>{stageLabels[order.orderStage]}</span>
       </div>
 
       <OrderProgress stage={order.orderStage} />
 
       <div className="mt-4 grid gap-4">
         {order.orderStage === "artwork" ? <ArtworkProgressPanel order={order} /> : null}
-        {order.orderStage === "review" || mode === "reconsider" ? (
+        {order.orderStage === "review" ? (
           <ReviewPanel
             order={order}
-            studioFeedback={mode === "reconsider" ? order.customerAction?.message : undefined}
-            onApprove={() => setApprovalOpen(true)}
-            onModify={() => setMode("modify")}
+            onApprove={() => {
+              if (viewOnly) {
+                redirectToShopifyLogin();
+                return;
+              }
+              setApprovalOpen(true);
+            }}
+            onModify={() => {
+              if (viewOnly) {
+                redirectToShopifyLogin();
+                return;
+              }
+              setMode("modify");
+            }}
           />
         ) : null}
-        {order.orderStage === "revision" && mode !== "reconsider" ? (
-          <RevisionPanel
-            order={order}
-            onResubmit={needsCustomerAction ? () => setMode("reconsider") : undefined}
-          />
-        ) : null}
+        {order.orderStage === "revision" ? <RevisionPanel order={order} /> : null}
         {order.orderStage === "framing" ? (
-          <ApprovedPanel order={order} />
+          <ApprovedPanel order={order} onHistory={() => setHistoryOpen(true)} />
         ) : null}
         {order.orderStage === "shipping" || order.orderStage === "complete" ? (
           <ShippedPanel order={order} />
@@ -480,7 +470,18 @@ function ArtworkProgressPanel({ order }: { order: AccountOrder }) {
   );
 }
 
-function ReviewPanel({ order, studioFeedback, onApprove, onModify }: { order: AccountOrder; studioFeedback?: string; onApprove: () => void; onModify: () => void }) {
+function redirectToShopifyLogin() {
+  const current = new URL(window.location.href);
+  current.searchParams.delete("token");
+  const returnTo = `${current.pathname}${current.search}`;
+  const params = new URLSearchParams({
+    return_to: returnTo,
+    shop: current.searchParams.get("shop") || "prod",
+  });
+  window.location.assign(`/api/auth/login?${params.toString()}`);
+}
+
+function ReviewPanel({ order, onApprove, onModify }: { order: AccountOrder; onApprove: () => void; onModify: () => void }) {
   const [asset, setAsset] = useState<"final" | "reference" | "video">("final");
   const [fullScreen, setFullScreen] = useState(false);
   const image = asset === "reference"
@@ -494,12 +495,6 @@ function ReviewPanel({ order, studioFeedback, onApprove, onModify }: { order: Ac
     <article className="rounded-[8px] border border-[#DAC9B2] bg-white p-4 lg:p-6">
       <h3 className="text-[22px] font-bold leading-7 text-[#231D1A] lg:text-xl">Review your portrait</h3>
       <p className="mt-2 text-sm leading-[22px] text-[#6C6054]">The artwork is ready. Review the preview, then approve it for shipment or request a modification.</p>
-      {studioFeedback ? (
-        <aside className="mt-4 rounded-[7px] border border-[#D7B983] bg-[#FFFBF3] p-4" aria-label="Studio feedback">
-          <p className="text-xs font-bold uppercase text-[#8A642A]">Studio feedback on your previous request</p>
-          <p className="mt-2 whitespace-pre-line text-sm leading-6 text-[#65584B]">{studioFeedback}</p>
-        </aside>
-      ) : null}
       <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,772px)_340px] lg:gap-10">
         <div>
           <PreviewSurface image={image} video={isVideo ? order.media.videoUrl : undefined} onExpand={() => setFullScreen(true)} />
@@ -507,12 +502,10 @@ function ReviewPanel({ order, studioFeedback, onApprove, onModify }: { order: Ac
         <aside className="lg:flex lg:min-h-0 lg:flex-col">
           <MediaTabs order={order} selected={asset} onSelect={setAsset} />
           <div className="mt-6 border-t border-[#E7DCCC] pt-6 lg:flex lg:flex-1 lg:flex-col">
-            <h4 className="text-base font-bold">Decision</h4>
-            <p className="mt-3 text-sm leading-[22px] text-[#6C6054]">Approve the portrait for shipment, or open the modification page to mark requested changes.</p>
             <div className="mt-7 grid gap-3 lg:mt-auto">
               <button type="button" onClick={onApprove} className={buttonPrimary}>Approve Portrait</button>
               {order.canModify ? (
-                <button type="button" onClick={onModify} className={buttonSecondary}>Ask for Modification</button>
+                <button type="button" onClick={onModify} className={buttonSecondary}>Request Modification</button>
               ) : (
                 <p className="text-sm leading-[22px] text-[#6C6054]">
                   Modification requests are no longer available for this portrait. Please approve to continue.
@@ -527,11 +520,15 @@ function ReviewPanel({ order, studioFeedback, onApprove, onModify }: { order: Ac
   );
 }
 
-function ApprovedPanel({ order }: { order: AccountOrder }) {
+function ApprovedPanel({ order, onHistory }: { order: AccountOrder; onHistory: () => void }) {
   const [asset, setAsset] = useState<MediaAsset>("final");
   const [fullScreen, setFullScreen] = useState(false);
   const image = selectedMediaImage(order, asset);
   const isVideo = asset === "video" && Boolean(order.media.videoUrl);
+  const hasVersionHistory =
+    order.modificationNotes.length > 0 ||
+    order.artworkVersions.length > 1 ||
+    order.artworkVersions.some((version) => version.notes.length > 0);
 
   return (
     <>
@@ -548,6 +545,12 @@ function ApprovedPanel({ order }: { order: AccountOrder }) {
             <div className="mt-6 flex flex-1 flex-col border-t border-[#E7DCCC] pt-6">
               <div className="mt-auto grid gap-3">
                 <button type="button" disabled className="inline-flex min-h-12 w-full items-center justify-center rounded-[8px] bg-[#AFA8A2] px-5 text-[15px] font-semibold text-white">Approved</button>
+                {hasVersionHistory ? (
+                  <button type="button" onClick={onHistory} className={`${buttonSecondary} w-full gap-2`}>
+                    <History size={18} aria-hidden="true" />
+                    View Version History
+                  </button>
+                ) : null}
               </div>
             </div>
           </aside>
@@ -558,34 +561,12 @@ function ApprovedPanel({ order }: { order: AccountOrder }) {
   );
 }
 
-function RevisionPanel({ order, onResubmit }: { order: AccountOrder; onResubmit?: () => void }) {
+function RevisionPanel({ order }: { order: AccountOrder }) {
   const notes = order.modificationNotes;
-  const action = order.customerAction;
-  const clarification = action?.type === "clarification_required";
   return (
     <article className="rounded-[8px] border border-[#DAC9B2] bg-white p-4 lg:p-6">
       <h3 className="text-xl font-bold">Submitted modification request</h3>
-      <p className="mt-3 max-w-3xl text-sm leading-[22px] text-[#6C6054]">
-        {action
-          ? "The studio reviewed your notes and needs an updated request before work can continue."
-          : "The artist is revising the portrait based on your notes. You will receive an email when the updated artwork is ready to review."}
-      </p>
-      {action && onResubmit ? (
-        <section className="mt-5 rounded-[7px] border border-[#D7B983] bg-[#FFFBF3] p-4 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:p-5" aria-labelledby="customer-action-title">
-          <div>
-            <p className="text-xs font-bold uppercase text-[#8A642A]">Studio feedback</p>
-            <h4 id="customer-action-title" className="mt-2 text-lg font-bold text-[#2B211C]">
-              {clarification ? "More detail is needed" : "This modification cannot be completed"}
-            </h4>
-            <p className="mt-2 max-w-3xl whitespace-pre-line text-sm leading-6 text-[#65584B]">
-              {action.message || "The studio needs updated instructions before work can continue."}
-            </p>
-          </div>
-          <button type="button" onClick={onResubmit} className={`${buttonPrimary} mt-4 w-full shrink-0 lg:mt-0 lg:w-auto`}>
-            Review Portrait Again
-          </button>
-        </section>
-      ) : null}
+      <p className="mt-3 max-w-3xl text-sm leading-[22px] text-[#6C6054]">The artist is revising the portrait based on your notes. You will receive an email when the updated artwork is ready to review.</p>
       <div className="mt-5 grid gap-6 border-t border-[#E7DCCC] pt-5 lg:grid-cols-[minmax(0,772px)_minmax(0,1fr)] lg:gap-10">
         <AnnotatedImage src={artworkUrl(order)} notes={notes} fit="review" />
         <div><h4 className="text-base font-bold">Modification Request</h4><ol className="mt-5 grid gap-3 text-sm text-[#6C6054]">{notes.map((note, index) => <li key={note.id}>#{index + 1} {note.text}</li>)}</ol></div>
@@ -778,8 +759,12 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
   };
   const onPointerUp = () => {
     const selection = draftRef.current;
-    if (selection && selection.width >= 3 && selection.height >= 3) {
-      setPendingSelection(selection);
+    const start = startRef.current;
+    if (selection && start) {
+      const nextSelection = selection.width >= 3 && selection.height >= 3
+        ? selection
+        : { x: start.x, y: start.y, width: 0, height: 0 };
+      setPendingSelection(nextSelection);
       setPendingText("");
     }
     startRef.current = null;
@@ -795,7 +780,7 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
     if (pendingSelection) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    setPendingSelection({ x: 25, y: 25, width: 50, height: 50 });
+    setPendingSelection({ x: 50, y: 50, width: 0, height: 0 });
     setPendingText("");
   };
   const cancelPending = () => {
@@ -852,16 +837,20 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
           </button>
         </header>
 
-        <p className="mt-3 text-[14px] leading-[20px] text-[#6F6055] lg:hidden">
-          Drag on the portrait to select an area. Add your modification note beside the selected area.
+        <p className="mt-3 rounded-[8px] border border-[#D8C8B6] bg-[#FBF8F3] px-4 py-3 text-[14px] leading-[21px] text-[#4F443A] lg:mx-[31px] lg:mt-[25px] lg:text-[13px] lg:leading-5">
+          Feel free to request adjustments, such as refining facial features, subtle colors, or fine details. Changes should stay true to your original photo and approved artistic direction. Major changes to poses, backgrounds, or the overall composition are not supported.
         </p>
 
-        <div className="hidden h-[56px] items-center rounded-[8px] border border-[#D8C8B6] bg-[#FBF8F3] px-4 text-[14px] leading-[22px] text-[#4F443A] lg:mx-[31px] lg:mt-[25px] lg:flex">
-          Drag on the portrait to select an area. Add your modification note beside the selected area.
+        <p className="mt-3 text-[14px] leading-[20px] text-[#6F6055] lg:hidden">
+          Tap a point or drag to select an area, then add your modification note.
+        </p>
+
+        <div className="hidden min-h-12 items-center px-4 text-[14px] leading-[22px] text-[#4F443A] lg:mx-[31px] lg:mt-3 lg:flex">
+          Click a point or drag to select an area, then add your modification note.
         </div>
 
-        <div className="mt-5 grid gap-6 lg:mx-[30px] lg:mt-[23px] lg:grid-cols-[640px_374px] lg:gap-[33px]">
-          <div className="relative flex w-full items-center justify-center overflow-hidden rounded-[8px] bg-[#EFE8DD] p-4 lg:h-[658px] lg:w-[640px]">
+        <div className="mt-5 grid gap-6 lg:mx-[30px] lg:mt-4 lg:grid-cols-[640px_374px] lg:gap-[33px]">
+          <div className="relative flex w-full items-center justify-center overflow-hidden rounded-[8px] bg-[#EFE8DD] p-4 lg:h-[610px] lg:w-[640px]">
             <div
               ref={canvasRef}
               onPointerDown={onPointerDown}
@@ -871,7 +860,7 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
               onKeyDown={onCanvasKeyDown}
               role="application"
               tabIndex={0}
-              aria-label="Draw a rectangular modification area on the portrait"
+              aria-label="Click a point or draw a rectangular modification area on the portrait"
               className={`relative w-full touch-none overflow-hidden rounded-[8px] select-none lg:rounded-none ${imageIsWideForDesktopCanvas ? "lg:h-auto lg:w-full" : "lg:h-full lg:w-auto"} ${pendingSelection ? "cursor-default" : "cursor-crosshair ring-2 ring-[#2F9E5F]/20"}`}
               style={{ aspectRatio: imageAspectRatio }}
             >
@@ -908,7 +897,7 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
               {notes.length ? <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#C3AA87] px-1 text-[12px] font-bold leading-none text-white">{notes.length}</span> : null}
             </h3>
             <p className="mt-2 text-[13px] leading-[18px] text-[#6F6055] lg:text-[12px] lg:text-[#7B6B5C]">
-              Each selected area creates one numbered note for the artist.
+              Each point or selected area creates one numbered note for the artist.
             </p>
             <div className="mt-[18px] hidden h-px bg-[#DCCFBC] lg:block" />
             <div className="mt-4 grid gap-3 lg:mt-6">
@@ -927,8 +916,8 @@ function ModificationComposer({ image, initialNotes, busy, error, onCancel, onSu
                 </article>
               )) : (
                 <div className="min-h-[104px] rounded-[6px] border border-[#E1CCAC] bg-[#FCF8F4] px-[15px] py-[14px] text-left">
-                  <p className="text-[16px] font-semibold leading-[21px] text-[#2A201C]">No area selected yet</p>
-                  <p className="mt-2 text-[14px] leading-[19px] text-[#6F6055]">Drag on the portrait to select an area, then describe what should be adjusted.</p>
+                  <p className="text-[16px] font-semibold leading-[21px] text-[#2A201C]">No point or area selected yet</p>
+                  <p className="mt-2 text-[14px] leading-[19px] text-[#6F6055]">Click a point or drag to select an area, then describe what should be adjusted.</p>
                 </div>
               )}
             </div>
@@ -1020,7 +1009,29 @@ function PendingModificationEditor({
 }
 
 function SelectionOverlays({ notes, activeId }: { notes: ModificationNote[]; activeId?: string }) {
-  return <>{notes.map((note,index) => <span key={note.id} className={`pointer-events-none absolute border-2 ${activeId === note.id ? "border-[#D6534C] bg-[#D6534C]/12" : "border-[#3B9463] bg-[#3B9463]/10"}`} style={{ left:`${note.selection.x}%`, top:`${note.selection.y}%`, width:`${note.selection.width}%`, height:`${note.selection.height}%` }}><span className="absolute right-[-11px] top-1/2 flex h-[22px] w-[22px] -translate-y-1/2 items-center justify-center rounded-full border border-white bg-[#D6534C] text-[11px] font-bold text-white">{index+1}</span></span>)}</>;
+  return <>{notes.map((note,index) => {
+    const isPoint = note.selection.width === 0 && note.selection.height === 0;
+    if (isPoint) {
+      return (
+        <span
+          key={note.id}
+          className="pointer-events-none absolute z-10 flex h-[24px] w-[24px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-[#D6534C] text-[11px] font-bold text-white shadow-[0_2px_7px_rgba(43,33,27,0.35)]"
+          style={{ left: `${note.selection.x}%`, top: `${note.selection.y}%` }}
+        >
+          {index + 1}
+        </span>
+      );
+    }
+    return (
+      <span
+        key={note.id}
+        className={`pointer-events-none absolute border-2 ${activeId === note.id ? "border-[#D6534C] bg-[#D6534C]/12" : "border-[#3B9463] bg-[#3B9463]/10"}`}
+        style={{ left: `${note.selection.x}%`, top: `${note.selection.y}%`, width: `${note.selection.width}%`, height: `${note.selection.height}%` }}
+      >
+        <span className="absolute right-[-11px] top-1/2 flex h-[22px] w-[22px] -translate-y-1/2 items-center justify-center rounded-full border border-white bg-[#D6534C] text-[11px] font-bold text-white">{index + 1}</span>
+      </span>
+    );
+  })}</>;
 }
 
 function AnnotatedImage({
@@ -1161,16 +1172,8 @@ function ModificationConfirmationDialog({
         >
           Submitting locks these notes and sends them to the artist for revision.
         </p>
-        <div className="mt-6 min-h-[106px] rounded-[6px] border border-[#DCCFBC] bg-[rgba(243,235,222,0.52)] px-[15px] pt-[19px] lg:mt-[17px] lg:min-h-[90px] lg:rounded-[8px] lg:px-[17px] lg:pt-[15px]">
-          <p className="text-[16px] font-semibold leading-[19px] text-[#2A201C] lg:text-[14px] lg:leading-5 lg:text-[#2B211C]">
-            Revision In Progress
-          </p>
-          <p className="mt-2 text-[14px] leading-5 text-[#6F6055] lg:mt-[6px] lg:text-[12px] lg:leading-[17px] lg:text-[#66594E]">
-            After submission, the order returns to artist work and the review button is disabled until the revised portrait is ready.
-          </p>
-        </div>
         {error ? <p role="alert" className="mt-3 text-sm text-[#B42318]">{error}</p> : null}
-        <div className="mt-6 grid gap-[14px] lg:mt-[39px] lg:grid-cols-2 lg:gap-4">
+        <div className="mt-6 grid gap-[14px] lg:mt-[31px] lg:grid-cols-2 lg:gap-4">
           <button
             type="button"
             disabled={busy}
@@ -1189,6 +1192,14 @@ function ModificationConfirmationDialog({
             {busy ? "Submitting..." : "Submit Request"}
           </button>
         </div>
+        <div className="mt-5 border-t border-[#E5DCCF] pt-4 lg:mt-5 lg:pt-[15px]">
+          <p className="text-[13px] font-semibold leading-[18px] text-[#4A3D34] lg:text-[12px] lg:leading-[17px]">
+            Revision In Progress
+          </p>
+          <p className="mt-1 text-[13px] leading-[19px] text-[#786B60] lg:text-[12px] lg:leading-[17px] lg:text-[#776B60]">
+            After submission, the order returns to artist work and the review button is disabled until the revised portrait is ready.
+          </p>
+        </div>
       </div>
     </div>
   );
@@ -1204,12 +1215,7 @@ function VersionHistoryDialog({ order, onClose }: { order: AccountOrder; onClose
 }
 
 function VersionCard({ version, expanded, onToggle, onNote }: { version: ArtworkVersion; expanded: boolean; onToggle: () => void; onNote: (id: string) => void }) {
-  const requests = version.requests?.length
-    ? version.requests
-    : version.notes.length
-      ? [{ id: `${version.id}-request`, notes: version.notes }]
-      : [];
-  return <article className={`rounded-[6px] border bg-white p-4 ${expanded ? "border-[#31271F]" : "border-[#DCCFBC]"}`}><button type="button" onClick={onToggle} className="flex min-h-11 w-full items-center gap-3 text-left"><span className={`h-2 w-2 rounded-full ${version.approved ? "bg-[#2F8A55]" : "bg-[#31271F]"}`} /><span className="min-w-0 flex-1"><span className="block text-[10px] font-semibold text-[#806E5A]">{version.label}</span><strong className="mt-1 block text-base">{version.title}</strong><span className="mt-1 block text-xs text-[#6C6054]">{version.subtitle}</span></span>{expanded ? <Minus size={18} /> : <Plus size={18} />}</button>{expanded && requests.length ? <div className="mt-4 grid gap-4 border-t border-[#E7DCCC] pt-4">{requests.map((request, requestIndex) => <section key={request.id}><h4 className="text-xs font-semibold text-[#806E5A]">Request {requestIndex + 1}{request.createdAt ? ` · ${new Date(request.createdAt).toLocaleDateString()}` : ""}</h4><ol className="mt-2 grid gap-2">{request.notes.map((note,index) => <li key={note.id}><button type="button" onClick={() => onNote(note.id)} className="flex min-h-11 w-full items-start gap-3 text-left text-sm leading-5 text-[#6C6054]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#D6534C] text-[10px] font-bold text-white">{index+1}</span>{note.text}</button></li>)}</ol></section>)}</div> : null}</article>;
+  return <article className={`rounded-[6px] border bg-white p-4 ${expanded ? "border-[#31271F]" : "border-[#DCCFBC]"}`}><button type="button" onClick={onToggle} className="flex min-h-11 w-full items-center gap-3 text-left"><span className={`h-2 w-2 rounded-full ${version.approved ? "bg-[#2F8A55]" : "bg-[#31271F]"}`} /><span className="min-w-0 flex-1"><span className="block text-[10px] font-semibold text-[#806E5A]">{version.label}</span><strong className="mt-1 block text-base">{version.title}</strong><span className="mt-1 block text-xs text-[#6C6054]">{version.subtitle}</span></span>{expanded ? <Minus size={18} /> : <Plus size={18} />}</button>{expanded && version.notes.length ? <ol className="mt-4 grid gap-3 border-t border-[#E7DCCC] pt-4">{version.notes.map((note,index) => <li key={note.id}><button type="button" onClick={() => onNote(note.id)} className="flex min-h-11 w-full items-start gap-3 text-left text-sm leading-5 text-[#6C6054]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#D6534C] text-[10px] font-bold text-white">{index+1}</span>{note.text}</button></li>)}</ol> : null}</article>;
 }
 
 function FullScreenPreview({ image, video, onClose }: { image: string; video?: string; onClose: () => void }) {
@@ -1359,7 +1365,7 @@ function FullScreenPreview({ image, video, onClose }: { image: string; video?: s
 
 function GiftMessageDialog({
   initialMessage,
-  senderPlaceholder,
+  senderName,
   busy,
   error,
   readOnly,
@@ -1367,7 +1373,7 @@ function GiftMessageDialog({
   onSave,
 }: {
   initialMessage: GiftMessage | null;
-  senderPlaceholder: string;
+  senderName: string;
   busy: boolean;
   error: string;
   readOnly: boolean;
@@ -1376,7 +1382,7 @@ function GiftMessageDialog({
 }) {
   const messageLimit = 240;
   const [title, setTitle] = useState(initialMessage?.title ?? "A gift for you");
-  const [sender, setSender] = useState(initialMessage?.sender ?? "");
+  const [sender, setSender] = useState(initialMessage?.sender ?? senderName);
   const [recipient, setRecipient] = useState(initialMessage?.recipient ?? "");
   const [message, setMessage] = useState(initialMessage?.message ?? "");
   const canSave = Boolean(title.trim() && sender.trim() && recipient.trim() && message.trim());
@@ -1440,7 +1446,7 @@ function GiftMessageDialog({
                 </p>
                 <div className="mt-auto grid grid-cols-2 gap-4 border-t border-[#E6DAC9] pt-4 text-left text-xs lg:pt-5">
                   <div className="min-w-0"><span className="block text-[#927F6B]">To</span><strong className="mt-1 block truncate font-semibold text-[#382D25]">{recipient || "Recipient"}</strong></div>
-                  <div className="min-w-0 text-right"><span className="block text-[#927F6B]">From</span><strong className="mt-1 block truncate font-semibold text-[#382D25]">{sender || senderPlaceholder}</strong></div>
+                  <div className="min-w-0 text-right"><span className="block text-[#927F6B]">From</span><strong className="mt-1 block truncate font-semibold text-[#382D25]">{sender || senderName || "Your name"}</strong></div>
                 </div>
               </div>
             </div>
@@ -1485,7 +1491,7 @@ function GiftMessageDialog({
               </label>
               <label className="block text-sm font-semibold text-[#2D241B]">
                 <span className="mb-2 block">Your name *</span>
-                <input required maxLength={40} value={sender} onChange={(event) => setSender(event.target.value)} className={getInputClasses("gift-message-dialog__control min-h-[50px] bg-white")} placeholder={senderPlaceholder} />
+                <input required maxLength={40} value={sender} onChange={(event) => setSender(event.target.value)} className={getInputClasses("gift-message-dialog__control min-h-[50px] bg-white")} placeholder="Your name" />
               </label>
             </div>
             <label className="block text-sm font-semibold text-[#2D241B]">
