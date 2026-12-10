@@ -93,11 +93,18 @@ function artworkUrl(order: AccountOrder) {
   return order.media.paintingUrl || order.media.photoUrl || "";
 }
 
-function replaceOrderSearch(orderId: string | null) {
+function updateOrderSearch(orderId: string | null, mode: "push" | "replace") {
   const url = new URL(window.location.href);
   if (orderId) url.searchParams.set("order", orderId);
   else url.searchParams.delete("order");
-  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  const state = orderId && mode === "push"
+    ? { ...window.history.state, viewBrushOrderDetail: true }
+    : window.history.state;
+  window.history[mode === "push" ? "pushState" : "replaceState"](
+    state,
+    "",
+    `${url.pathname}${url.search}`,
+  );
 }
 
 export default function OrderWorkspace({
@@ -112,11 +119,18 @@ export default function OrderWorkspace({
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("order");
-    if (requested && orders.some((order) => order.id === requested)) {
-      setSelectedId(requested);
-      onDetailChange?.(true);
-    }
+    const syncOrderFromLocation = () => {
+      const requested = new URLSearchParams(window.location.search).get("order");
+      const nextSelectedId = requested && orders.some((order) => order.id === requested)
+        ? requested
+        : null;
+      setSelectedId(nextSelectedId);
+      onDetailChange?.(Boolean(nextSelectedId));
+    };
+
+    syncOrderFromLocation();
+    window.addEventListener("popstate", syncOrderFromLocation);
+    return () => window.removeEventListener("popstate", syncOrderFromLocation);
   }, [onDetailChange, orders]);
 
   const selectedOrder = orders.find((order) => order.id === selectedId) || null;
@@ -127,9 +141,13 @@ export default function OrderWorkspace({
         order={selectedOrder}
         customer={customer}
         onBack={() => {
+          if (window.history.state?.viewBrushOrderDetail) {
+            window.history.back();
+            return;
+          }
           setSelectedId(null);
           onDetailChange?.(false);
-          replaceOrderSearch(null);
+          updateOrderSearch(null, "replace");
         }}
         onReview={onReview}
         viewOnly={Boolean(guestLinkOrderId) && selectedOrder.id !== guestLinkOrderId}
@@ -166,7 +184,7 @@ export default function OrderWorkspace({
             onOpen={() => {
               setSelectedId(order.id);
               onDetailChange?.(true);
-              replaceOrderSearch(order.id);
+              updateOrderSearch(order.id, "push");
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onSaveGift={onSaveGift}
@@ -262,13 +280,13 @@ function OrderListCard({
                 onChange={(event) => { void handleGiftToggle(event.currentTarget.checked); }}
                 className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
               />
-              <span className="pointer-events-none relative block h-6 w-10 rounded-full bg-[#C9BDAA] transition-colors peer-checked:bg-[#A58964] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#31271F] peer-disabled:opacity-50" aria-hidden="true">
-                <span className={`pointer-events-none absolute top-[3px] block h-[18px] w-[18px] rounded-full bg-[#FFFDFB] shadow-[0_1px_4px_rgba(49,39,31,0.24)] transition-transform ${hasGiftMessage ? "translate-x-[19px]" : "translate-x-[3px]"}`} />
+              <span className="pointer-events-none relative block h-5 w-9 rounded-full bg-[#C9BDAA] transition-colors peer-checked:bg-[#A58964] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#31271F] peer-disabled:opacity-50" aria-hidden="true">
+                <span className={`pointer-events-none absolute top-0.5 block h-4 w-4 rounded-full bg-[#FFFDFB] shadow-[0_1px_4px_rgba(49,39,31,0.24)] transition-transform ${hasGiftMessage ? "translate-x-[18px]" : "translate-x-0.5"}`} />
               </span>
             </label>
             <span className="flex min-w-0 items-center justify-center gap-2 px-2 text-[#2D241B]">
               <Gift size={16} className="shrink-0 text-[#6E6254]" aria-hidden="true" />
-              <strong className="truncate text-sm font-semibold">Gift Message</strong>
+              <span className="truncate text-sm font-normal">Gift Message</span>
             </span>
             {hasGiftMessage ? (
               <button

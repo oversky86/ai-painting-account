@@ -473,6 +473,8 @@ type PortraitHistory = {
   businessStatus?: string;
   versionCount?: number;
   modificationCount?: number;
+  checkoutPaintingUrl?: string | null;
+  checkoutPhotoUrl?: string | null;
   versions?: Array<{
     versionNumber: number;
     imageUrl?: string | null;
@@ -558,7 +560,16 @@ export function applyPortraitHistory(
 
   const media = {
     ...order.media,
-    paintingUrl: latestVersion?.imageUrl || order.media.paintingUrl,
+    paintingUrl:
+      latestVersion?.imageUrl ||
+      history.checkoutPaintingUrl ||
+      order.media.paintingUrl,
+    aiPreviewUrl:
+      history.checkoutPaintingUrl ||
+      order.media.aiPreviewUrl,
+    photoUrl:
+      history.checkoutPhotoUrl ||
+      order.media.photoUrl,
     videoUrl: latestVersion?.videoUrl || order.media.videoUrl,
     videoPosterUrl: latestVersion?.imageUrl || order.media.videoPosterUrl,
   };
