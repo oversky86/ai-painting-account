@@ -14,7 +14,7 @@ type StorefrontChromeProps = {
 
 function accountHref(shopKey?: string) {
   const shop = shopKey === "dev" ? "dev" : "prod";
-  return `/account?shop=${shop}`;
+  return `/api/auth/account?shop=${shop}`;
 }
 
 const navigation = [
